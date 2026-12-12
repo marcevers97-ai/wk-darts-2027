@@ -21,8 +21,121 @@ function register(){main.innerHTML=`<div class="panel"><h2>Account aanmaken</h2>
 async function start(){const session=check(await db.auth.getSession());user=session.session?.user||null;await load();if(!user){$('#identity').innerHTML='<button id="signin">Inloggen / registreren</button>';$('#signin').onclick=login;render();return;}if(!profile)throw Error('Profiel niet gevonden');$('#identity').innerHTML=esc(profile.display_name)+' · <button id="logout">Uitloggen</button>';$('#logout').onclick=async()=>{await db.auth.signOut();location.reload()};render();}
 function render(){const pages=['Home','Mijn bracket','WK-bracket','Ranglijst','Spelregels',...(profile?.is_admin?['Beheer']:[])];nav.innerHTML=pages.map(p=>`<button class="${page===p?'active':''}" data-page="${p}">${({Home:"⌂","Mijn bracket":"✓","WK-bracket":"⌘",Ranglijst:"▥",Spelregels:"ⓘ",Beheer:"⚙"})[p]||""} ${p}</button>`).join('')+'<button id="refresh">↻ Vernieuwen</button>';nav.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;render()});$('#refresh').onclick=async()=>{try{await load();render()}catch(e){err(e)}};main.innerHTML=`<h2>${page}</h2>`;if(page==='Home'){main.innerHTML+=paymentPanel();main.innerHTML+=`<div class="tiles"><div class="panel stat-progress"><span class="stat-icon" aria-hidden="true">◉</span>Wedstrijden afgerond<div class="big">${matches.filter(m=>m.completed).length}/127</div><progress max="127" value="${matches.filter(m=>m.completed).length}" aria-label="Voortgang WK"></progress></div><div class="panel mobile-hide-180"><span class="stat-icon" aria-hidden="true">↗</span>180'ers<div class="big">${stats.total_180s}</div></div><div class="panel"><span class="stat-icon" aria-hidden="true">✦</span>9-darters<div class="big">${stats.total_nine_darters}</div></div></div><p>Inschrijving: ${open()?'geopend':'gesloten'} · Deadline: ${t.deadline?esc(new Date(t.deadline).toLocaleString('nl-NL')):'nog niet ingesteld'}</p>`+ranking();}if(page==='Ranglijst')main.innerHTML+=ranking();if(!user&&['Mijn bracket','Bonusvragen','Beheer'].includes(page)){login();return;}if(page==='Mijn bracket'){main.innerHTML+=bracket(picks,true);savePanel();bindPicks();}if(page==='WK-bracket'){main.innerHTML+=playerSearch();bindSearch();}if(page==='Bonusvragen'){main.innerHTML+='<p>Exact aantal 9-darters: 5 punten. 180’ers: kleinste afwijking bij gelijke punten.</p>';savePanel();}if(page==='Vrienden'&&(!t.deadline||Date.parse(t.deadline)>Date.now())){main.innerHTML+='<p>Voorspellingen worden zichtbaar na de deadline.</p>';return;}if(page==='Vrienden'){main.innerHTML+=scores.map(s=>`<button data-friend="${esc(s.user_id)}">${esc(s.display_name)}</button>`).join(' ')+'<div id="friend"></div>';main.querySelectorAll('[data-friend]').forEach(b=>b.onclick=()=>{$('#friend').innerHTML=bracket(Object.fromEntries(entries.filter(x=>x.user_id===b.dataset.friend).map(x=>[x.match_id,x.predicted_winner_id])),false)});}if(page==='Spelregels')main.innerHTML+='<div class="panel">Elke correct voorspelde winnaar per ronde: 1 punt (127 maximaal). Exact aantal 9-darters: 5 punten. Bij gelijke eindscore wint de kleinste absolute afwijking van het aantal 180’ers. Bij gelijke afwijking blijft de plaats gedeeld. Voorspellingen sluiten bij de deadline. Bonus en schifting tellen pas na afloop.</div>';if(page==='Beheer'&&profile?.is_admin){admin();paymentAdmin();}main.querySelectorAll('[data-view-friend]').forEach(b=>b.onclick=()=>{if(!closed())return;const u=b.dataset.viewFriend;let el=$('#ranking-friend');if(!el){el=document.createElement('section');el.id='ranking-friend';el.className='panel';main.append(el);}el.innerHTML='<h3>Voorspelling van '+esc(scores.find(x=>String(x.user_id)===u)?.display_name)+'</h3>'+bracket(Object.fromEntries(entries.filter(x=>String(x.user_id)===u).map(x=>[x.match_id,x.predicted_winner_id])),false);el.scrollIntoView({block:'start'});});}
 function paymentPanel(){return `<div class="panel prize"><small>ACTUELE PRIJZENPOT</small><div class="big">${(payment.paid*5).toLocaleString('nl-NL',{style:'currency',currency:'EUR'})}</div><p>De winnaar krijgt de volledige prijzenpot.</p><div class="tiles"><div>Geregistreerd: ${payment.registered}</div><div>Betaald: ${payment.paid}</div><div>Inleg: € 5,00</div></div>${!user?'<p>Log in om je deelname en betaalstatus te bekijken.</p>':profile?.is_admin?'':`<p>Jouw status: <strong>${payment.mine_paid?'Betaald':payment.mine_approved?'Goedgekeurd – nog niet betaald':'In afwachting van goedkeuring'}</strong></p>${payment.mine_approved&&!payment.mine_paid&&payment.url?`<a class="paylink" href="${esc(payment.url)}" target="_blank" rel="noopener noreferrer">Betaal € 5,00 via Rabobank</a><p class="muted">De beheerder bevestigt je betaling handmatig.</p>`:''}`}</div>`;}
-function paymentAdmin(){const panel=document.createElement('div');panel.className='panel';panel.innerHTML=`<h3>Deelnemers & betalingen</h3><p>Ontvangen: € ${payment.paid*5} · Goedgekeurd: ${payment.approved}</p><form id="paysettings"><label>Rabobank-betaallink <input type="url" id="payurl" required value="${esc(payment.url)}"></label><button>Link opslaan</button></form><div class="scroll"><table><thead><tr><th>Naam</th><th>Goedgekeurd</th><th>Betaald</th><th></th></tr></thead><tbody>${payment.members.map(m=>`<tr data-member="${esc(m.id)}"><td>${esc(m.name)}</td><td><input aria-label="Goedgekeurd" type="checkbox" class="approve" ${m.approved?'checked':''}></td><td><input aria-label="Betaald" type="checkbox" class="paid" ${m.paid?'checked':''}></td><td><button class="savepay">Opslaan</button></td></tr>`).join('')}</tbody></table></div>`;main.insertBefore(panel,main.children[1]||null);const run=async f=>{try{check(await f());await load();render()}catch(e){err(e)}};$('#paysettings').onsubmit=e=>{e.preventDefault();run(()=>db.rpc('pool_set_payment_url',{new_url:$('#payurl').value}))};panel.querySelectorAll('[data-member]').forEach(r=>{const a=r.querySelector('.approve'),p=r.querySelector('.paid');a.onchange=()=>{if(!a.checked)p.checked=false};p.onchange=()=>{if(p.checked)a.checked=true};r.querySelector('.savepay').onclick=()=>run(()=>db.rpc('pool_set_payment',{member_id:r.dataset.member,approved_value:a.checked,paid_value:p.checked}));});}
-function podium(){if(!closed()||!scores.length)return '';const top=scores.slice(0,3);return '<section class="podium-section"><h3>Top van de ranglijst</h3><div class="podium">'+top.map((s,i)=>`<article class="podium-place place-${i+1}"><span class="medal" aria-hidden="true">${['🏆','🥈','🥉'][i]}</span><small>PLAATS ${esc(s.position)}</small><strong>${esc(s.display_name)}</strong><b>${esc(s.total_points)}</b><span>punten</span></article>`).join('')+'</div></section>';}
+function paymentAdmin() {
+    const panel = document.createElement('div');
+    panel.className = 'panel';
+
+    panel.innerHTML = `
+        <h3>Deelnemers & betalingen</h3>
+        <p>Ontvangen: € ${payment.paid * 5} · Goedgekeurd: ${payment.approved}</p>
+
+        <form id="paysettings">
+            <label>Rabobank-betaallink
+                <input type="url" id="payurl" required value="${esc(payment.url)}">
+            </label>
+            <button>Link opslaan</button>
+        </form>
+
+        <div class="scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Naam</th>
+                        <th>Goedgekeurd</th>
+                        <th>Betaald</th>
+                        <th>Acties</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${payment.members.map(m => `
+                        <tr data-member="${esc(m.id)}">
+                            <td>${esc(m.name)}</td>
+                            <td>
+                                <input aria-label="Goedgekeurd"
+                                    type="checkbox" class="approve"
+                                    ${m.approved ? 'checked' : ''}>
+                            </td>
+                            <td>
+                                <input aria-label="Betaald"
+                                    type="checkbox" class="paid"
+                                    ${m.paid ? 'checked' : ''}>
+                            </td>
+                            <td>
+                                <button class="savepay">Opslaan</button>
+                                <button class="deletepay"
+                                    style="background:#b91c1c;color:white;margin:4px">
+                                    Verwijderen
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>`;
+
+    main.insertBefore(panel, main.children[1] || null);
+
+    const run = async f => {
+        try {
+            check(await f());
+            await load();
+            render();
+        } catch(e) {
+            err(e);
+        }
+    };
+
+    $('#paysettings').onsubmit = e => {
+        e.preventDefault();
+        run(() => db.rpc('pool_set_payment_url', {
+            new_url: $('#payurl').value
+        }));
+    };
+
+    panel.querySelectorAll('[data-member]').forEach(r => {
+        const a = r.querySelector('.approve');
+        const p = r.querySelector('.paid');
+
+        a.onchange = () => {
+            if (!a.checked) p.checked = false;
+        };
+
+        p.onchange = () => {
+            if (p.checked) a.checked = true;
+        };
+
+        r.querySelector('.savepay').onclick = () =>
+            run(() => db.rpc('pool_set_payment', {
+                member_id: r.dataset.member,
+                approved_value: a.checked,
+                paid_value: p.checked
+            }));
+
+        r.querySelector('.deletepay').onclick = () => {
+            const member = payment.members.find(
+                m => String(m.id) === r.dataset.member
+            );
+
+            if (!member) return;
+
+            const confirmed = confirm(
+                'Weet je zeker dat je ' + member.name +
+                ' definitief wilt verwijderen?\n\n' +
+                'Alle voorspellingen, bonusvragen en ' +
+                'betalingsregistraties worden verwijderd.' +
+                (member.paid
+                    ? '\n\nLET OP: Deze deelnemer heeft betaald!'
+                    : '')
+            );
+
+            if (!confirmed) return;
+
+            run(() => db.rpc('pool_delete_member', {
+                member_id: r.dataset.member
+            }));
+        };
+    });
+}function podium(){if(!closed()||!scores.length)return '';const top=scores.slice(0,3);return '<section class="podium-section"><h3>Top van de ranglijst</h3><div class="podium">'+top.map((s,i)=>`<article class="podium-place place-${i+1}"><span class="medal" aria-hidden="true">${['🏆','🥈','🥉'][i]}</span><small>PLAATS ${esc(s.position)}</small><strong>${esc(s.display_name)}</strong><b>${esc(s.total_points)}</b><span>punten</span></article>`).join('')+'</div></section>';}
 function ranking(){return podium()+'<div class="scroll"><table><thead><tr><th>#</th><th>Naam</th><th>Bracket</th><th>9-darters</th><th>Vandaag</th><th>Totaal</th><th>Afwijking 180</th></tr></thead><tbody>'+scores.map(s=>`<tr><td>${s.position}</td><td>${closed()?`<button class="friend-link" data-view-friend="${esc(s.user_id)}">${esc(s.display_name)}</button>`:esc(s.display_name)}</td><td>${s.bracket_points}</td><td>${s.points_nine_darters}</td><td class="daypoints">${dayScore(s.user_id)}</td><td class="totalpoints">${s.total_points}</td><td>${s.deviation_180s??'–'}</td></tr>`).join('')+'</tbody></table></div>'}
 function candidates(m,p){if(!p||m.round_number===1)return [m.player1_id,m.player2_id];return [1,2].map(slot=>p[matches.find(x=>x.next_match_id===m.id&&x.next_slot===slot)?.id]);}
 function bracket(p,edit){const sets=!p?predictionSets():new Map();if(!matches.length)return '<p>De loting is nog niet ingevoerd.</p>';return '<div class="bracket">'+rounds.map((r,i)=>`<section class="round"><h3>${r}</h3>`+matches.filter(m=>m.round_number===i+1).map(m=>{const selected=p?p[m.id]:m.winner_id;return `<div class="match"><small>Wedstrijd ${m.match_number}${!p&&m.completed?' · Afgerond':''}</small>`+candidates(m,p).map(id=>{const correct=matches.some(x=>x.round_number===m.round_number&&x.completed&&x.winner_id===id);const eliminated=matches.some(x=>x.round_number<=m.round_number&&x.completed&&[x.player1_id,x.player2_id].includes(id)&&x.winner_id!==id);return `<button ${edit&&open()&&id?'':'disabled'} data-match="${m.id}" data-player="${id||''}" class="${id&&id===selected?(correct?'correct':eliminated?'wrong':'selected'):''}">${esc(name(id))}${!p?pct(id,m.round_number,sets):''}</button>`}).join('')+'</div>'}).join('')+'</section>').join('')+'</div>'}
