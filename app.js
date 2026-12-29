@@ -136,8 +136,47 @@ function paymentAdmin() {
         };
     });
 }function podium(){if(!closed()||!scores.length)return '';const top=scores.slice(0,3);return '<section class="podium-section"><h3>Top van de ranglijst</h3><div class="podium">'+top.map((s,i)=>`<article class="podium-place place-${i+1}"><span class="medal" aria-hidden="true">${['🏆','🥈','🥉'][i]}</span><small>PLAATS ${esc(s.position)}</small><strong>${esc(s.display_name)}</strong><b>${esc(s.total_points)}</b><span>punten</span></article>`).join('')+'</div></section>';}
-function ranking(){return podium()+'<div class="scroll"><table><thead><tr><th>#</th><th>Naam</th><th>Bracket</th><th>9-darters</th><th>Vandaag</th><th>Totaal</th><th>Afwijking 180</th></tr></thead><tbody>'+scores.map(s=>`<tr><td>${s.position}</td><td>${closed()?`<button class="friend-link" data-view-friend="${esc(s.user_id)}">${esc(s.display_name)}</button>`:esc(s.display_name)}</td><td>${s.bracket_points}</td><td>${s.points_nine_darters}</td><td class="daypoints">${dayScore(s.user_id)}</td><td class="totalpoints">${s.total_points}</td><td>${s.deviation_180s??'–'}</td></tr>`).join('')+'</tbody></table></div>'}
-function candidates(m,p){if(!p||m.round_number===1)return [m.player1_id,m.player2_id];return [1,2].map(slot=>p[matches.find(x=>x.next_match_id===m.id&&x.next_slot===slot)?.id]);}
+function ranking(){
+    const nine = stats.total_nine_darters ?? 0;
+    const one80 = stats.total_180s ?? 0;
+
+    const predictions = new Map(
+        bonuses.map(b => [String(b.user_id), b])
+    );
+
+    return podium() +
+    '<div class="scroll"><table><thead><tr>' +
+    '<th>#</th><th>Naam</th><th>Bracket</th>' +
+    '<th>9-darters</th><th>180-ers</th>' +
+    '<th>Vandaag</th><th>Totaal</th><th>Afwijking 180</th>' +
+    '</tr></thead><tbody>' +
+
+    scores.map(s => {
+        const prediction = predictions.get(String(s.user_id));
+        const predictedNine = prediction?.predicted_nine_darters;
+        const predicted180 = prediction?.predicted_180s;
+
+        return `<tr>
+            <td>${s.position}</td>
+            <td>${closed()
+                ? `<button class="friend-link" data-view-friend="${esc(s.user_id)}">${esc(s.display_name)}</button>`
+                : esc(s.display_name)}
+            </td>
+            <td>${s.bracket_points}</td>
+            <td title="Werkelijk gegooid / voorspeld">
+                ${nine}/${predictedNine ?? '–'}
+            </td>
+            <td title="Werkelijk gegooid / voorspeld">
+                ${one80}/${predicted180 ?? '–'}
+            </td>
+            <td class="daypoints">${dayScore(s.user_id)}</td>
+            <td class="totalpoints">${s.total_points}</td>
+            <td>${s.deviation_180s ?? '–'}</td>
+        </tr>`;
+    }).join('') +
+
+    '</tbody></table></div>';
+}function candidates(m,p){if(!p||m.round_number===1)return [m.player1_id,m.player2_id];return [1,2].map(slot=>p[matches.find(x=>x.next_match_id===m.id&&x.next_slot===slot)?.id]);}
 function bracket(p,edit){const sets=!p?predictionSets():new Map();if(!matches.length)return '<p>De loting is nog niet ingevoerd.</p>';return '<div class="bracket">'+rounds.map((r,i)=>`<section class="round"><h3>${r}</h3>`+matches.filter(m=>m.round_number===i+1).map(m=>{const selected=p?p[m.id]:m.winner_id;return `<div class="match"><small>Wedstrijd ${m.match_number}${!p&&m.completed?' · Afgerond':''}</small>`+candidates(m,p).map(id=>{const correct=matches.some(x=>x.round_number===m.round_number&&x.completed&&x.winner_id===id);const eliminated=matches.some(x=>x.round_number<=m.round_number&&x.completed&&[x.player1_id,x.player2_id].includes(id)&&x.winner_id!==id);return `<button ${edit&&open()&&id?'':'disabled'} data-match="${m.id}" data-player="${id||''}" class="${id&&id===selected?(correct?'correct':eliminated?'wrong':'selected'):''}">${esc(name(id))}${!p?pct(id,m.round_number,sets):''}</button>`}).join('')+'</div>'}).join('')+'</section>').join('')+'</div>'}
 function bindPicks(){main.querySelectorAll('[data-match]').forEach(b=>b.onclick=()=>{dirty=true;picks[b.dataset.match]=Number(b.dataset.player);for(const m of matches){if(picks[m.id]&&!candidates(m,picks).includes(picks[m.id]))delete picks[m.id]}render()})}
 function savePanel(){main.innerHTML+=`<div class="panel sticky"><form id="entry"><label>180'ers <input id="n180" type="number" min="0" max="2147483647" required value="${bonus.predicted_180s??''}" ${open()?'':'disabled'}></label><label>9-darters <input id="n9" type="number" min="0" max="2147483647" required value="${bonus.predicted_nine_darters??''}" ${open()?'':'disabled'}></label><p>${matches.filter(m=>picks[m.id]).length}/127 voorspeld</p><button ${open()?'':'disabled'}>Volledige voorspelling opslaan</button></form></div>`;for(const [id,k] of [['n180','predicted_180s'],['n9','predicted_nine_darters']])$('#'+id).oninput=e=>{dirty=true;bonus[k]=e.target.value};$('#entry').onsubmit=async e=>{e.preventDefault();try{check(await db.rpc('save_entry',{tid:t.id,picks,n180:Number($('#n180').value),n9:Number($('#n9').value)}));dirty=false;await load();render();alert('Voorspelling opgeslagen')}catch(e){err(e)}};}
